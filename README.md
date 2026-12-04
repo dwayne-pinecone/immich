@@ -1,3 +1,58 @@
+> [!IMPORTANT]
+> **This is an unofficial fork of [Immich](https://github.com/immich-app/immich) that runs its vector search on [pg_pinecone](https://github.com/pinecone-io/pg_pinecone) instead of pgvector.**
+> It is a one-off demonstration of Immich on pg_pinecone, not a supported Immich release. The Immich team doesn't maintain or support it, so please don't report its issues upstream. The original Immich README follows the pg_pinecone section below.
+
+## pg_pinecone in this fork
+
+Immich uses vector search for smart search (by text, and **View similar photos**), facial recognition, sorting people by similarity, and duplicate detection. Upstream Immich runs those searches on pgvector or VectorChord. This fork runs them on pg_pinecone's native engine, which is Pinecone's vector search engine running inside Postgres.
+
+### Why replace pgvector with pg_pinecone
+
+| | This fork: pg_pinecone native engine | Upstream: pgvector HNSW |
+|---|---|---|
+| Where search runs | Pinecone's search engine, inside Postgres. No API key, no network calls, no extra service. | Inside Postgres. |
+| Index size, 1M × 768-d vectors | 136 MB | 2.0 GB (16-bit vectors), 4.1 GB (32-bit vectors) |
+| Median latency at recall@10 of 0.99, one client | 2.3 ms | 4.5 ms (16-bit), 6.5 ms (32-bit) |
+| How recall is set | Each index measures its own probe count and rescore pool when it is built, to reach a target recall (0.95 by default). | `ef_search` tuned by hand. |
+| SQL | Same `vector` type and `<=>` operator, so Immich's search queries are unchanged. | `vector` / `halfvec` and `<=>` |
+| Growth path | Can move a table's search to a Pinecone serverless index, or filter inside the search on a key such as a user ID, without changing queries. This fork doesn't use either feature yet. | One Postgres server. |
+
+The fork changes about a dozen files.
+
+The benchmark figures come from pg_pinecone's own [benchmark report](https://github.com/pinecone-io/pg_pinecone/blob/main/bench/vector/REPORT-halfvec.md). That run used pg_pinecone 0.10.0, 1 million text embeddings with L2 distance, and one AWS server, not Immich data. This fork runs pg_pinecone 0.13.0.
+
+### What this fork has measured so far
+
+On a local development stack with 2,707 real photos and 3,918 detected faces:
+
+- Every photo and face embedding went into a pg_pinecone index, and neither the server nor the Postgres logs recorded a pg_pinecone error.
+- Both indexes returned the same nearest neighbors as an exact search (recall 1.000 for photos and for faces).
+- On a copy of the same face embeddings, a pgvector HNSW index at its default `ef_search` of 40 missed 2.6% of the true nearest neighbors.
+
+At that size pg_pinecone runs as an exact flat scan, so these numbers show correctness, not speed. A run with more than 30,000 photos is in progress, and its results will be added here.
+
+### Trade-offs
+
+- Embeddings are stored as 32-bit `vector` instead of Immich's 16-bit `halfvec`, because pg_pinecone has no `halfvec` operator class. That costs about 350 MB more per 100,000 photos, with no change in search quality.
+- pg_pinecone needs PostgreSQL 17 or 18, and Immich's bundled database image is PostgreSQL 14. An existing install needs a major-version upgrade first.
+- A native index built on fewer than 10,000 rows scans every row. This fork rebuilds the index at server startup once its table has at least 10,000 rows and 20% of them arrived after the last build.
+
+### What changed
+
+- `DB_VECTOR_EXTENSION=pinecone` selects pg_pinecone. pgvector and VectorChord still work.
+- Indexes are built with `CREATE INDEX ... USING pinecone (embedding vector_cosine_ops) WITH (mode = 'local')`.
+- At startup the server installs pgvector before pg_pinecone, and it never drops pgvector while pg_pinecone is in use.
+- The development stack (`docker/docker-compose.dev.yml`) and the server's medium tests use the `pineconeteam/pg_pinecone:0.13.0-pg17` image.
+- A new medium test, `server/test/medium/specs/repositories/database.repository.spec.ts`, runs against a real pg_pinecone database. It checks the index and column types, the startup rebuild, inline storage, and clustered index scans.
+
+### Running it
+
+Start the development stack as upstream Immich documents it (`mise run //:dev`). It uses the pg_pinecone database image and sets `DB_VECTOR_EXTENSION=pinecone` for the server.
+
+The production compose files (`docker/docker-compose.yml` and the others) still use Immich's PostgreSQL 14 image. To try pg_pinecone there, change the database image to `pineconeteam/pg_pinecone:0.13.0-pg17` and add `DB_VECTOR_EXTENSION=pinecone` to the server's environment. Start from a new database, or move an existing one to PostgreSQL 17 with `pg_dump` and `pg_restore`. Only the development stack has been tested.
+
+---
+
 <p align="center"> 
   <br/>
   <a href="https://opensource.org/license/agpl-v3"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg?color=3F51B5&style=for-the-badge&label=License&logoColor=000000&labelColor=ececec" alt="License: AGPLv3"></a>
