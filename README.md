@@ -21,15 +21,24 @@ The fork changes about a dozen files.
 
 The benchmark figures come from pg_pinecone's own [benchmark report](https://github.com/pinecone-io/pg_pinecone/blob/main/bench/vector/REPORT-halfvec.md). That run used pg_pinecone 0.10.0, 1 million text embeddings with L2 distance, and one AWS server, not Immich data. This fork runs pg_pinecone 0.13.0.
 
-### What this fork has measured so far
+### What this fork has measured
 
-On a local development stack with 2,707 real photos and 3,918 detected faces:
+On a local development stack with 32,707 photos (2,707 personal photos plus 30,000 from the [COCO](https://cocodataset.org) dataset) and 25,912 detected faces:
 
 - Every photo and face embedding went into a pg_pinecone index, and neither the server nor the Postgres logs recorded a pg_pinecone error.
-- Both indexes returned the same nearest neighbors as an exact search (recall 1.000 for photos and for faces).
-- On a copy of the same face embeddings, a pgvector HNSW index at its default `ef_search` of 40 missed 2.6% of the true nearest neighbors.
+- At server startup both indexes rebuilt as clustered indexes in under 10 seconds and calibrated themselves above the 0.95 recall target without tuning. Smart search, facial recognition, and duplicate detection all run through them.
 
-At that size pg_pinecone runs as an exact flat scan, so these numbers show correctness, not speed. A run with more than 30,000 photos is in progress, and its results will be added here.
+A benchmark on copies of the same embeddings (100 held-out queries, top 10, against an exact search):
+
+| Data | Engine | Recall@10 | Median latency | Index size | Build time |
+|---|---|---|---|---|---|
+| Photos, 32,607 × 768 | pg_pinecone native | 0.980 | 0.13 ms | 5.4 MB | 1.7 s |
+| | pgvector HNSW, `ef_search` 40 (Immich's setting) | 1.000 | 0.29 ms | 127 MB | 23.3 s |
+| Faces, 25,812 × 512 | pg_pinecone native | 0.956 | 0.49 ms | 3.2 MB | 0.9 s |
+| | pgvector HNSW, `ef_search` 40 (Immich's setting) | 0.790 | 0.58 ms | 67 MB | 17.3 s |
+| | pgvector HNSW, `ef_search` 100 | 0.913 | 1.45 ms | 67 MB | (same index) |
+
+The HNSW indexes in this benchmark store 32-bit vectors; upstream Immich's 16-bit `halfvec` HNSW index would be about half that size. The pg_pinecone indexes are still more than 10 times smaller. Facial recognition uses the 3 nearest faces, so the face recall gap matters: missed neighbors can split one person into several.
 
 ### Trade-offs
 
