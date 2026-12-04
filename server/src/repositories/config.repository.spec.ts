@@ -1,4 +1,4 @@
-import { ImmichTelemetry } from 'src/enum.js';
+import { DatabaseExtension, ImmichTelemetry } from 'src/enum.js';
 import { ConfigRepository, clearEnvCache } from 'src/repositories/config.repository.js';
 import { applyCspHashes } from 'src/utils/helmet.js';
 
@@ -234,6 +234,16 @@ describe('getEnv', () => {
       process.env.DB_SKIP_MIGRATIONS = 'true';
       const { database } = getEnv();
       expect(database).toMatchObject({ skipMigrations: true });
+    });
+
+    it.each([
+      { value: 'pgvector', expected: DatabaseExtension.Vector },
+      { value: 'vectorchord', expected: DatabaseExtension.VectorChord },
+      { value: 'pinecone', expected: DatabaseExtension.Pinecone },
+    ])('should map DB_VECTOR_EXTENSION=$value', ({ value, expected }) => {
+      process.env.DB_VECTOR_EXTENSION = value;
+      const { database } = getEnv();
+      expect(database.vectorExtension).toBe(expected);
     });
 
     it('should use DB_URL', () => {

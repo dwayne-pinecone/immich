@@ -1173,11 +1173,20 @@ export function vectorIndexQuery({ vectorExtension, table, indexName, lists = 1 
         USING hnsw (embedding halfvec_cosine_ops)
         WITH (ef_construction = 300, m = 16)`;
     }
+    case DatabaseExtension.Pinecone: {
+      return `
+        CREATE INDEX IF NOT EXISTS ${indexName} ON ${table}
+        USING pinecone (embedding vector_cosine_ops)
+        WITH (mode = 'local')`;
+    }
     default: {
       throw new Error(`Unsupported vector extension: '${vectorExtension}'`);
     }
   }
 }
+
+export const vectorColumnType = (vectorExtension: VectorExtension, dimSize: number) =>
+  vectorExtension === DatabaseExtension.Pinecone ? `vector(${dimSize})` : `halfvec(${dimSize})`;
 
 export const updateLockedColumns = <T extends Record<string, unknown> & { lockedProperties?: LockableProperty[] }>(
   exif: T,

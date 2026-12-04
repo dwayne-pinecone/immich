@@ -279,6 +279,10 @@ const getEnv = (): EnvData => {
         vectorExtension = DatabaseExtension.VectorChord;
         break;
       }
+      case 'pinecone': {
+        vectorExtension = DatabaseExtension.Pinecone;
+        break;
+      }
     }
   }
 

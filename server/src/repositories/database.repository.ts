@@ -9,6 +9,9 @@ import { join } from 'node:path';
 import { diff } from 'semver';
 import {
   EXTENSION_NAMES,
+  PG_PINECONE_VERSION_RANGE,
+  PINECONE_REINDEX_DRIFT_FRACTION,
+  PINECONE_REINDEX_MIN_ROWS,
   POSTGRES_VERSION_RANGE,
   VECTORCHORD_LIST_SLACK_FACTOR,
   VECTORCHORD_VERSION_RANGE,
@@ -29,7 +32,7 @@ import 'src/schema/index.js'; // make sure all schema definitions are imported f
 // eslint-disable-next-line import-x/no-duplicates
 import { DB } from 'src/schema/index.js';
 import type { ExtensionVersion, VectorExtension } from 'src/types.js';
-import { vectorIndexQuery } from 'src/utils/database.js';
+import { vectorColumnType, vectorIndexQuery } from 'src/utils/database.js';
 
 export let cachedVectorExtension: VectorExtension | undefined;
 export async function getVectorExtension(runner: Kysely<DB>): Promise<VectorExtension> {
@@ -95,6 +98,9 @@ export class DatabaseRepository {
       case DatabaseExtension.Vector: {
         return VECTOR_VERSION_RANGE;
       }
+      case DatabaseExtension.Pinecone: {
+        return PG_PINECONE_VERSION_RANGE;
+      }
       default: {
         throw new Error(`Unsupported vector extension: '${extension}'`);
       }
@@ -112,6 +118,10 @@ export class DatabaseRepository {
   }
 
   async createExtension(extension: DatabaseExtension): Promise<void> {
+    if (extension === DatabaseExtension.Pinecone) {
+      await this.createExtension(DatabaseExtension.Vector);
+    }
+
     this.logger.log(`Creating ${EXTENSION_NAMES[extension]} extension`);
     await sql`CREATE EXTENSION IF NOT EXISTS ${sql.raw(extension)} CASCADE`.execute(this.db);
     if (extension !== DatabaseExtension.VectorChord) {
@@ -206,11 +216,36 @@ export class DatabaseRepository {
           );
           break;
         }
+        case DatabaseExtension.Pinecone: {
+          if (!includesAll('using pinecone')) {
+            promises.push(this.reindexVectors(indexName));
+            break;
+          }
+          promises.push(
+            this.isPineconeIndexStale(indexName).then((stale) => (stale ? this.reindexVectors(indexName) : undefined)),
+          );
+          break;
+        }
       }
     }
 
     if (promises.length > 0) {
       await Promise.all(promises);
+    }
+  }
+
+  private async isPineconeIndexStale(indexName: VectorIndex): Promise<boolean> {
+    try {
+      const { rows } = await sql<{ total: string; driftFraction: number }>`
+        SELECT total, drift_fraction as "driftFraction" FROM pinecone.index_drift(${indexName}::regclass)
+      `.execute(this.db);
+      const total = Number(rows[0]?.total ?? 0);
+      const driftFraction = rows[0]?.driftFraction ?? 0;
+      this.logger.log(`drift=${driftFraction.toFixed(3)} for ${indexName} of ${total} rows`);
+      return total >= PINECONE_REINDEX_MIN_ROWS && driftFraction >= PINECONE_REINDEX_DRIFT_FRACTION;
+    } catch (error) {
+      this.logger.warn(`Could not read drift of ${indexName}, rebuilding it: ${error}`);
+      return true;
     }
   }
 
@@ -245,7 +280,7 @@ export class DatabaseRepository {
       await sql`
         ALTER TABLE ${sql.raw(table)}
         ALTER COLUMN embedding
-        SET DATA TYPE halfvec(${sql.raw(String(dimSize))})
+        SET DATA TYPE ${sql.raw(vectorColumnType(vectorExtension, dimSize))}
       `.execute(tx);
       await sql.raw(vectorIndexQuery({ vectorExtension, table, indexName, lists })).execute(tx);
     });
@@ -334,7 +369,7 @@ export class DatabaseRepository {
       await sql`drop index if exists clip_index`.execute(trx);
       await trx.schema
         .alterTable('smart_search')
-        .alterColumn('embedding', (col) => col.setDataType(sql.raw(`halfvec(${dimSize})`)))
+        .alterColumn('embedding', (col) => col.setDataType(sql.raw(vectorColumnType(vectorExtension, dimSize))))
         .execute();
       await sql
         .raw(vectorIndexQuery({ vectorExtension, table: 'smart_search', indexName: VectorIndex.Clip }))

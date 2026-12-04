@@ -8,7 +8,7 @@ import { getKyselyConfig } from 'src/utils/database.js';
 
 const globalSetup = async () => {
   const templateName = 'mich';
-  const postgresContainer = await new GenericContainer('ghcr.io/immich-app/postgres:14-vectorchord0.4.3')
+  const postgresContainer = await new GenericContainer('docker.io/pineconeteam/pg_pinecone:0.13.0-pg17')
     .withExposedPorts(5432)
     .withEnvironment({
       POSTGRES_PASSWORD: 'postgres',
@@ -17,8 +17,6 @@ const globalSetup = async () => {
     })
     .withCommand([
       'postgres',
-      '-c',
-      'shared_preload_libraries=vchord.so',
       '-c',
       'max_wal_size=2GB',
       '-c',

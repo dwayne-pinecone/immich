@@ -24,6 +24,7 @@ export const ErrorMessages = {
 export const POSTGRES_VERSION_RANGE = '>=14.0.0';
 export const VECTORCHORD_VERSION_RANGE = '>=0.3 <2';
 export const VECTOR_VERSION_RANGE = '>=0.7 <1';
+export const PG_PINECONE_VERSION_RANGE = '>=0.13 <1';
 
 export const ASSET_VISIBILITY_DEPENDENT_PATHS = [
   Resource.albums(),
@@ -46,9 +47,14 @@ export const EXTENSION_NAMES: Record<DatabaseExtension, string> = {
   earthdistance: 'earthdistance',
   vector: 'pgvector',
   vchord: 'VectorChord',
+  pg_pinecone: 'pg_pinecone',
 } as const;
 
-export const VECTOR_EXTENSIONS = [DatabaseExtension.VectorChord, DatabaseExtension.Vector] as const;
+export const VECTOR_EXTENSIONS = [
+  DatabaseExtension.Pinecone,
+  DatabaseExtension.VectorChord,
+  DatabaseExtension.Vector,
+] as const;
 
 export const VECTOR_INDEX_TABLES = {
   [VectorIndex.Clip]: 'smart_search',
@@ -56,6 +62,9 @@ export const VECTOR_INDEX_TABLES = {
 } as const;
 
 export const VECTORCHORD_LIST_SLACK_FACTOR = 1.2;
+
+export const PINECONE_REINDEX_MIN_ROWS = 10_000;
+export const PINECONE_REINDEX_DRIFT_FRACTION = 0.2;
 
 export const SALT_ROUNDS = 10;
 // Syntactically valid bcrypt hash used in login() preventing timing-based user enumeration.

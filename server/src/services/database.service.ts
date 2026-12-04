@@ -105,7 +105,9 @@ export class DatabaseService extends BaseService {
       }
 
       for (const { name: dbName, installedVersion } of extensionVersions) {
-        const isDepended = dbName === DatabaseExtension.Vector && extension === DatabaseExtension.VectorChord;
+        const isDepended =
+          dbName === DatabaseExtension.Vector &&
+          (extension === DatabaseExtension.VectorChord || extension === DatabaseExtension.Pinecone);
         if (dbName !== extension && installedVersion && !isDepended) {
           await this.dropExtension(dbName);
         }

@@ -56,6 +56,7 @@ describe(DatabaseService.name, () => {
     describe.each(<Array<{ extension: VectorExtension; extensionName: string }>>[
       { extension: DatabaseExtension.Vector, extensionName: EXTENSION_NAMES[DatabaseExtension.Vector] },
       { extension: DatabaseExtension.VectorChord, extensionName: EXTENSION_NAMES[DatabaseExtension.VectorChord] },
+      { extension: DatabaseExtension.Pinecone, extensionName: EXTENSION_NAMES[DatabaseExtension.Pinecone] },
     ])('should work with $extensionName', ({ extension, extensionName }) => {
       beforeEach(() => {
         mocks.database.getExtensionVersions.mockResolvedValue([
@@ -370,6 +371,30 @@ describe(DatabaseService.name, () => {
         },
         {
           name: DatabaseExtension.VectorChord,
+          installedVersion: minVersionInRange,
+          availableVersion: minVersionInRange,
+        },
+      ]);
+      mocks.database.dropExtension.mockRejectedValue(new Error('Failed to drop extension'));
+
+      await expect(sut.onBootstrap()).resolves.toBeUndefined();
+
+      expect(mocks.database.dropExtension).not.toHaveBeenCalled();
+    });
+
+    it(`should not try to drop pgvector when using pg_pinecone`, async () => {
+      mocks.config.getEnv.mockReturnValue(
+        mockEnvData({ database: { ...envData.database, vectorExtension: DatabaseExtension.Pinecone } }),
+      );
+      mocks.database.getVectorExtension.mockResolvedValue(DatabaseExtension.Pinecone);
+      mocks.database.getExtensionVersions.mockResolvedValue([
+        {
+          name: DatabaseExtension.Vector,
+          installedVersion: minVersionInRange,
+          availableVersion: minVersionInRange,
+        },
+        {
+          name: DatabaseExtension.Pinecone,
           installedVersion: minVersionInRange,
           availableVersion: minVersionInRange,
         },

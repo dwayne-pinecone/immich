@@ -863,6 +863,7 @@ export enum DatabaseExtension {
   EarthDistance = 'earthdistance',
   Vector = 'vector',
   VectorChord = 'vchord',
+  Pinecone = 'pg_pinecone',
 }
 
 export enum BootstrapEventPriority {

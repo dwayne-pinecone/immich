@@ -93,6 +93,7 @@ services:
       IMMICH_THIRD_PARTY_BUG_FEATURE_URL: https://github.com/immich-app/immich/issues
       IMMICH_THIRD_PARTY_DOCUMENTATION_URL: https://docs.immich.app
       IMMICH_THIRD_PARTY_SUPPORT_URL: https://docs.immich.app/community-guides
+      DB_VECTOR_EXTENSION: pinecone
     ports:
       - 9230:9230
       - 9231:9231
@@ -162,7 +163,7 @@ services:
 
   database:
     container_name: immich_postgres
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    image: docker.io/pineconeteam/pg_pinecone:0.13.0-pg17@sha256:35a8202e499dd34d547b0f1d0066d5379d0fb70ccda3fd0906d2747a8b57e34f
     env_file:
       - .env
     environment:
@@ -171,7 +172,7 @@ services:
       POSTGRES_DB: ${DB_DATABASE_NAME}
       POSTGRES_INITDB_ARGS: '--data-checksums'
     volumes:
-      - ${UPLOAD_LOCATION}/postgres:/var/lib/postgresql/data
+      - ${UPLOAD_LOCATION}/postgres17:/var/lib/postgresql/data
     ports:
       - 5432:5432
     shm_size: 128mb
