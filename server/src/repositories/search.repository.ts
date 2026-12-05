@@ -8,6 +8,7 @@ import {
   type ShallowDehydrateObject,
 } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import { PINECONE_SEARCH_RESCORE_MULTIPLIER } from 'src/constants.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
@@ -334,6 +335,7 @@ export class SearchRepository {
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      await sql`set local pinecone.rescore_multiplier = ${sql.lit(PINECONE_SEARCH_RESCORE_MULTIPLIER)}`.execute(trx);
       const items = await searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
@@ -604,6 +606,7 @@ export class SearchRepository {
     const { cursor } = pagination;
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      await sql`set local pinecone.rescore_multiplier = ${sql.lit(PINECONE_SEARCH_RESCORE_MULTIPLIER)}`.execute(trx);
       const distance = sql<number>`smart_search.embedding <=> ${options.embedding}`;
       const items = await searchAssetBuilder(trx, options, scope)
         .select(columns.searchAsset)

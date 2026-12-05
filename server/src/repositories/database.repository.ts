@@ -222,7 +222,9 @@ export class DatabaseRepository {
             break;
           }
           promises.push(
-            this.isPineconeIndexStale(indexName).then((stale) => (stale ? this.reindexVectors(indexName) : undefined)),
+            this.isPineconeIndexStale(indexName).then((stale) =>
+              stale ? this.reindexVectors(indexName) : this.schedulePineconeMaintenance(indexName),
+            ),
           );
           break;
         }
@@ -246,6 +248,16 @@ export class DatabaseRepository {
     } catch (error) {
       this.logger.warn(`Could not read drift of ${indexName}, rebuilding it: ${error}`);
       return true;
+    }
+  }
+
+  private async schedulePineconeMaintenance(indexName: VectorIndex): Promise<void> {
+    try {
+      await sql`SELECT pinecone.schedule_maintenance(${indexName}::regclass, ${PINECONE_REINDEX_DRIFT_FRACTION})`.execute(
+        this.db,
+      );
+    } catch (error) {
+      this.logger.warn(`Could not schedule pg_pinecone maintenance for ${indexName}: ${error}`);
     }
   }
 
@@ -285,6 +297,9 @@ export class DatabaseRepository {
       await sql.raw(vectorIndexQuery({ vectorExtension, table, indexName, lists })).execute(tx);
     });
     this.logger.log(`Reindexed ${indexName}`);
+    if (vectorExtension === DatabaseExtension.Pinecone) {
+      await this.schedulePineconeMaintenance(indexName);
+    }
     void this.vacuum({ table }).catch((error) => this.logger.warn(`Failed to vacuum ${table}: ${error}`));
   }
 

@@ -196,6 +196,8 @@ limit
 begin
 set
   local vchordrq.probes = 1
+set
+  local pinecone.rescore_multiplier = 10
 select
   "asset"."id",
   "asset"."updateId",
@@ -1850,6 +1852,8 @@ limit
 begin
 set
   local vchordrq.probes = 1
+set
+  local pinecone.rescore_multiplier = 10
 select
   "asset"."id",
   "asset"."updateId",
@@ -1899,6 +1903,8 @@ commit
 begin
 set
   local vchordrq.probes = 1
+set
+  local pinecone.rescore_multiplier = 10
 select
   "asset"."id",
   "asset"."updateId",
@@ -1952,6 +1958,8 @@ commit
 begin
 set
   local vchordrq.probes = 1
+set
+  local pinecone.rescore_multiplier = 10
 select
   "asset"."id",
   "asset"."updateId",

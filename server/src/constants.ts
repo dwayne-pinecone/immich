@@ -65,6 +65,7 @@ export const VECTORCHORD_LIST_SLACK_FACTOR = 1.2;
 
 export const PINECONE_REINDEX_MIN_ROWS = 10_000;
 export const PINECONE_REINDEX_DRIFT_FRACTION = 0.2;
+export const PINECONE_SEARCH_RESCORE_MULTIPLIER = 10;
 
 export const SALT_ROUNDS = 10;
 // Syntactically valid bcrypt hash used in login() preventing timing-based user enumeration.

@@ -164,6 +164,12 @@ services:
   database:
     container_name: immich_postgres
     image: docker.io/pineconeteam/pg_pinecone:0.13.0-pg17@sha256:35a8202e499dd34d547b0f1d0066d5379d0fb70ccda3fd0906d2747a8b57e34f
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=${DB_PRELOAD_LIBRARIES:-pg_pinecone}
+      - -c
+      - pinecone.auto_maintain=on
     env_file:
       - .env
     environment:

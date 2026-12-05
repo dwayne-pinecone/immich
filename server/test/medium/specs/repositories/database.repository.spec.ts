@@ -73,6 +73,19 @@ describe(DatabaseRepository.name, () => {
       await expect(insertedSinceBuild()).resolves.toBe(0);
     });
 
+    it('should schedule drift maintenance for both indexes', async () => {
+      await sut.reindexVectorsIfNeeded([VectorIndex.Clip, VectorIndex.Face]);
+
+      const { rows } = await sql<{ indexName: string; driftThreshold: number }>`
+        SELECT index_name AS "indexName", drift_threshold AS "driftThreshold"
+        FROM pinecone.maintenance_status() WHERE index_name NOT LIKE '<dropped:%' ORDER BY index_name
+      `.execute(db);
+      expect(rows).toEqual([
+        { indexName: expect.stringMatching(/clip_index$/), driftThreshold: 0.2 },
+        { indexName: expect.stringMatching(/face_index$/), driftThreshold: 0.2 },
+      ]);
+    });
+
     it('should keep embeddings inline instead of in TOAST', async () => {
       const { rows } = await sql<{ toastBytes: string }>`
         SELECT pg_relation_size(reltoastrelid) AS "toastBytes" FROM pg_class WHERE relname = 'smart_search'
