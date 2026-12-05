@@ -13,52 +13,73 @@ Immich uses vector search for smart search (by text, and **View similar photos**
 | Where search runs | Pinecone's search engine, inside Postgres. No API key, no network calls, no extra service. | Inside Postgres. |
 | Index size, 1M × 768-d vectors | 136 MB | 2.0 GB (16-bit vectors), 4.1 GB (32-bit vectors) |
 | Median latency at recall@10 of 0.99, one client | 2.3 ms | 4.5 ms (16-bit), 6.5 ms (32-bit) |
-| How recall is set | Each index measures its own probe count and rescore pool when it is built, to reach a target recall (0.95 by default). | `ef_search` tuned by hand. |
+| How recall is set | Each index measures its own probe count and rescore pool when it is built, to reach a target recall (0.95 by default). | `ef_search` tuned by hand; Immich leaves it at 40. |
 | SQL | Same `vector` type and `<=>` operator, so Immich's search queries are unchanged. | `vector` / `halfvec` and `<=>` |
 | Growth path | Can move a table's search to a Pinecone serverless index, or filter inside the search on a key such as a user ID, without changing queries. This fork doesn't use either feature yet. | One Postgres server. |
 
 The fork changes about a dozen files.
 
-The benchmark figures come from pg_pinecone's own [benchmark report](https://github.com/pinecone-io/pg_pinecone/blob/main/bench/vector/REPORT-halfvec.md). That run used pg_pinecone 0.10.0, 1 million text embeddings with L2 distance, and one AWS server, not Immich data. This fork runs pg_pinecone 0.13.0.
+The figures in the table above come from pg_pinecone's own [benchmark report](https://github.com/pinecone-io/pg_pinecone/blob/main/bench/vector/REPORT-halfvec.md). That run used pg_pinecone 0.10.0, 1 million text embeddings with L2 distance, and one AWS server, not Immich data. This fork runs pg_pinecone 0.13.0.
 
 ### What this fork has measured
 
 On a local development stack with 32,707 photos (2,707 personal photos plus 30,000 from the [COCO](https://cocodataset.org) dataset) and 25,912 detected faces:
 
 - Every photo and face embedding went into a pg_pinecone index, and neither the server nor the Postgres logs recorded a pg_pinecone error.
-- At server startup both indexes rebuilt as clustered indexes in under 10 seconds and calibrated themselves above the 0.95 recall target without tuning. Smart search, facial recognition, and duplicate detection all run through them.
+- Both indexes built as clustered indexes in under 10 seconds and calibrated themselves above the 0.95 recall target without tuning. Smart search, facial recognition, and duplicate detection all run through them.
 
-A benchmark on copies of the same embeddings (100 held-out queries, top 10, against an exact search):
+The comparison below ran on copies of the same embeddings, with 100 held-out queries per test. It covers both of upstream's engines: pgvector, and VectorChord, which is upstream's default. Each engine used the settings upstream Immich gives it. VectorChord ran from Immich's stock database image.
 
-| Data | Engine | Recall@10 | Median latency | Index size | Build time |
-|---|---|---|---|---|---|
-| Photos, 32,607 × 768 | pg_pinecone native | 0.980 | 0.13 ms | 5.4 MB | 1.7 s |
-| | pgvector HNSW, `ef_search` 40 (Immich's setting) | 1.000 | 0.29 ms | 127 MB | 23.3 s |
-| Faces, 25,812 × 512 | pg_pinecone native | 0.956 | 0.49 ms | 3.2 MB | 0.9 s |
-| | pgvector HNSW, `ef_search` 40 (Immich's setting) | 0.790 | 0.58 ms | 67 MB | 17.3 s |
-| | pgvector HNSW, `ef_search` 100 | 0.913 | 1.45 ms | 67 MB | (same index) |
+**Index size and build time (photos, 32,607 × 768)**
 
-The HNSW indexes in this benchmark store 32-bit vectors; upstream Immich's 16-bit `halfvec` HNSW index would be about half that size. The pg_pinecone indexes are still more than 10 times smaller. Facial recognition uses the 3 nearest faces, so the face recall gap matters: missed neighbors can split one person into several.
+| Configuration | Table | Index | Total | Index build |
+|---|---|---|---|---|
+| This fork: 32-bit `vector` and pg_pinecone | 127 MB | 5.4 MB | 133 MB | 1.7 s |
+| Upstream default: 16-bit `halfvec` and VectorChord | 51 MB | 8.5 MB | 60 MB | 1.6 s |
+| Upstream pgvector mode: 16-bit `halfvec` and HNSW | 51 MB | 64 MB | 115 MB | 9.0 s |
+
+pg_pinecone's index is the smallest of the three. Its 32-bit table makes the fork's total the largest, because pg_pinecone can't index 16-bit vectors yet. Exact search over 16-bit and 32-bit vectors returned the same neighbors (overlap 0.9994 or more), so 16-bit support would cut the fork's total to about 56 MB with no loss in quality.
+
+**Smart search: a page of 100 results, with and without a filter**
+
+Immich asks for 100 results per page and applies filters (person, album, favorites, camera, dates) in the same query. The table shows the share of the page each engine returned, and how many of the true 100 nearest matches it found.
+
+| Data | Filter passes | This fork | Upstream default (VectorChord) | Upstream pgvector mode |
+|---|---|---|---|---|
+| Photos | all rows | full page, 0.94 found, 0.40 ms | full page, 0.99 found, 1.65 ms | **40% of a page**, 0.35 ms |
+| | 50% of rows | full page, 0.89, 0.53 ms | full page, 0.99, 2.1 ms | **20% of a page**, 0.41 ms |
+| | 10% of rows | full page, 0.94, 2.1 ms | full page, 0.99, 7.3 ms | **4% of a page**, 0.33 ms |
+| | 1% or fewer | Postgres runs an exact search for every engine | | |
+
+- At its default settings pgvector stops after 40 candidates, so upstream's pgvector mode shows at most 40 results and no second page. A filter cuts that further.
+- This fork fills every page and answers 3 to 4 times faster than VectorChord.
+- VectorChord finds slightly more of the true matches.
+- This fork sets `pinecone.rescore_multiplier = 10` for each smart search, which raised the share found for a full page from 0.79–0.87 to 0.94. On faces with a 10% filter the share found stays near 0.6, a case to raise with the pg_pinecone team.
+
+**Facial recognition**
+
+Immich's face query asks for the 3 nearest faces within distance 0.5. pg_pinecone, VectorChord, and pgvector HNSW each matched an exact search on all 1,000 replayed faces, at 0.4 to 0.6 ms per face.
 
 ### Trade-offs
 
 - Embeddings are stored as 32-bit `vector` instead of Immich's 16-bit `halfvec`, because pg_pinecone has no `halfvec` operator class. That costs about 350 MB more per 100,000 photos, with no change in search quality.
 - pg_pinecone needs PostgreSQL 17 or 18, and Immich's bundled database image is PostgreSQL 14. An existing install needs a major-version upgrade first.
-- A native index built on fewer than 10,000 rows scans every row. This fork rebuilds the index at server startup once its table has at least 10,000 rows and 20% of them arrived after the last build.
+- A native index built on fewer than 10,000 rows scans every row, and new rows never move its clusters. The database preloads pg_pinecone with `pinecone.auto_maintain = on`, and the server registers both indexes for maintenance, so pg_pinecone's background worker rebuilds an index once 20% of its rows arrived after the last build. A rebuild blocks writes to that table for its few seconds. The server also checks drift at startup, for databases that don't preload pg_pinecone.
 
 ### What changed
 
 - `DB_VECTOR_EXTENSION=pinecone` selects pg_pinecone. pgvector and VectorChord still work.
-- Indexes are built with `CREATE INDEX ... USING pinecone (embedding vector_cosine_ops) WITH (mode = 'local')`.
+- Indexes are built with `CREATE INDEX ... USING pinecone (embedding vector_cosine_ops) WITH (mode = 'local')` and registered with `pinecone.schedule_maintenance`.
+- Smart search sets `pinecone.rescore_multiplier = 10` in its transaction, the way Immich already sets `vchordrq.probes`.
 - At startup the server installs pgvector before pg_pinecone, and it never drops pgvector while pg_pinecone is in use.
-- The development stack (`docker/docker-compose.dev.yml`) and the server's medium tests use the `pineconeteam/pg_pinecone:0.13.0-pg17` image.
-- A new medium test, `server/test/medium/specs/repositories/database.repository.spec.ts`, runs against a real pg_pinecone database. It checks the index and column types, the startup rebuild, inline storage, and clustered index scans.
+- The development stack (`docker/docker-compose.dev.yml`) uses the `pineconeteam/pg_pinecone:0.13.0-pg17` image with `shared_preload_libraries=pg_pinecone` and `pinecone.auto_maintain=on`. The server's medium tests use the same image.
+- A new medium test, `server/test/medium/specs/repositories/database.repository.spec.ts`, runs against a real pg_pinecone database. It checks the index and column types, the startup rebuild, maintenance scheduling, inline storage, and clustered index scans.
 
 ### Running it
 
 Start the development stack as upstream Immich documents it (`mise run //:dev`). It uses the pg_pinecone database image and sets `DB_VECTOR_EXTENSION=pinecone` for the server.
 
-The production compose files (`docker/docker-compose.yml` and the others) still use Immich's PostgreSQL 14 image. To try pg_pinecone there, change the database image to `pineconeteam/pg_pinecone:0.13.0-pg17` and add `DB_VECTOR_EXTENSION=pinecone` to the server's environment. Start from a new database, or move an existing one to PostgreSQL 17 with `pg_dump` and `pg_restore`. Only the development stack has been tested.
+The production compose files (`docker/docker-compose.yml` and the others) still use Immich's PostgreSQL 14 image. To try pg_pinecone there, change the database image to `pineconeteam/pg_pinecone:0.13.0-pg17`, start it with `postgres -c shared_preload_libraries=pg_pinecone -c pinecone.auto_maintain=on`, and add `DB_VECTOR_EXTENSION=pinecone` to the server's environment. Start from a new database, or move an existing one to PostgreSQL 17 with `pg_dump` and `pg_restore`. Only the development stack has been tested.
 
 ---
 
